@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+
+namespace TrustComponent
+{
+    /// <summary>Every error the SDK raises. <see cref="Status"/> is the HTTP status (0 when no response arrived), <see cref="Code"/> the stable reason of the API.</summary>
+    public class TrustComponentException : Exception
+    {
+        public int Status { get; }
+        public string Code { get; }
+        public string Detail { get; }
+
+        public TrustComponentException(string message, int status, string code, string detail, Exception inner = null) : base(message, inner)
+        {
+            Status = status;
+            Code = code;
+            Detail = detail;
+        }
+
+        internal static TrustComponentException Of(int status, IDictionary<string, object> problem, int? retryAfterSeconds)
+        {
+            var code = problem != null && problem.TryGetValue("code", out var c) ? c as string : null;
+            var detail = problem != null && problem.TryGetValue("detail", out var d) ? d as string : null;
+            var message = $"TrustComponent API answered {status}" + (code != null ? $" ({code})" : "") + (detail != null ? $": {detail}" : "");
+            if (status == 410 && code == "operation_retired") return new OperationRetiredException(message + ". Update the TrustComponent SDK.", status, code, detail);
+            switch (status)
+            {
+                case 400: case 422: return new InvalidRequestException(message, status, code, detail);
+                case 401: return new AuthenticationException(message, status, code, detail);
+                case 402: return new PlanLimitException(message, status, code, detail);
+                case 403: return new PermissionException(message, status, code, detail);
+                case 404: return new NotFoundException(message, status, code, detail);
+                case 409: case 412: case 423: return new ConflictException(message, status, code, detail);
+                case 410: return new GoneException(message, status, code, detail);
+                case 429: return new RateLimitException(message, status, code, detail, retryAfterSeconds);
+                default: return status >= 500 ? new ServerException(message, status, code, detail) : new TrustComponentException(message, status, code, detail);
+            }
+        }
+    }
+
+    public class InvalidRequestException : TrustComponentException { public InvalidRequestException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class AuthenticationException : TrustComponentException { public AuthenticationException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class PermissionException : TrustComponentException { public PermissionException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class PlanLimitException : TrustComponentException { public PlanLimitException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class NotFoundException : TrustComponentException { public NotFoundException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class ConflictException : TrustComponentException { public ConflictException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class GoneException : TrustComponentException { public GoneException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class ServerException : TrustComponentException { public ServerException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+
+    /// <summary>The operation was switched off after its sunset. A newer SDK calls its successor.</summary>
+    public class OperationRetiredException : TrustComponentException { public OperationRetiredException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+
+    /// <summary>No response arrived: timeout, DNS, connection refused.</summary>
+    public class ConnectionException : TrustComponentException { public ConnectionException(string m, Exception inner) : base(m, 0, null, null, inner) { } }
+
+    /// <summary>The string is not a token of the TrustCaptcha widget.</summary>
+    public class VerificationTokenInvalidException : TrustComponentException { public VerificationTokenInvalidException(string m) : base(m, 0, "verification_token_invalid", null) { } }
+
+    public class RateLimitException : TrustComponentException
+    {
+        /// <summary>Seconds the API asked to wait, or null when the limit is final (the captcha retrieval limit).</summary>
+        public int? RetryAfterSeconds { get; }
+
+        public RateLimitException(string m, int s, string c, string d, int? retryAfterSeconds) : base(m, s, c, d) { RetryAfterSeconds = retryAfterSeconds; }
+    }
+}

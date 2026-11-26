@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using Xunit;
+
+namespace TrustComponent.Tests
+{
+    public class TrustComponentClientTest
+    {
+        private const string Id = "cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a";
+        private const string T = "2020-01-01T13:30:05.941Z";
+        private static readonly string Result = "{\"captchaId\":\"" + Id + "\",\"verificationId\":\"" + Id + "\",\"verificationPassed\":true,\"score\":0.3,\"decisionType\":\"STANDARD\",\"decisionAction\":\"ALLOW\","
+            + "\"gatewayFailoverActive\":false,\"riskScoringEnabled\":true,\"minimalDataModeEnabled\":false,\"origin\":\"https://example.com\",\"ipAddress\":\"1.2.3.4\",\"countryCode\":\"DE\","
+            + "\"deviceFamily\":\"Desktop\",\"operatingSystem\":\"Linux\",\"browser\":\"Firefox\",\"verificationStartedAt\":\"" + T + "\",\"verificationFinishedAt\":\"" + T + "\","
+            + "\"resultExpiresAt\":\"" + T + "\",\"resultFirstFetchedAt\":\"" + T + "\",\"resultLastFetchedAt\":\"" + T + "\"}";
+
+        private sealed class StubHandler : HttpMessageHandler
+        {
+            private readonly Func<HttpResponseMessage>[] _answers;
+            public readonly List<HttpRequestMessage> Requests = new List<HttpRequestMessage>();
+
+            public StubHandler(params Func<HttpResponseMessage>[] answers) => _answers = answers;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Requests.Add(request);
+                return Task.FromResult(_answers[Math.Min(Requests.Count - 1, _answers.Length - 1)]());
+            }
+        }
+
+        private static Func<HttpResponseMessage> Answer(int status, string body = "", params (string, string)[] headers) => () =>
+        {
+            var response = new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            foreach (var (name, value) in headers) response.Headers.TryAddWithoutValidation(name, value);
+            return response;
+        };
+
+        private static Func<HttpResponseMessage> Ok(params (string, string)[] headers) => Answer(200, Result, headers);
+        private static Func<HttpResponseMessage> Problem(int status, string code) => Answer(status, "{\"status\":" + status + ",\"code\":\"" + code + "\",\"detail\":\"detail\"}");
+        private static string Token(bool clientFailover) => Convert.ToBase64String(Encoding.UTF8.GetBytes("{\"verificationId\":\"" + Id + "\",\"clientFailover\":" + (clientFailover ? "true" : "false") + "}"));
+
+        private readonly List<string> _warnings = new List<string>();
+
+        private TrustComponentClient Client(StubHandler stub) =>
+            TrustComponentClient.Builder("ak_test").Host("http://localhost").Integration("test-suite/1.0").Logger(_warnings.Add).HttpMessageHandler(stub).Build();
+
+        [Fact]
+        public async Task SendsKeyUserAgentAndMetadataAndDecodesTheWidgetToken()
+        {
+            var stub = new StubHandler(Ok());
+            var result = await Client(stub).Captcha.GetVerificationResultAsync(Token(true));
+
+            Assert.True(result.VerificationPassed);
+            var request = stub.Requests[0];
+            Assert.Equal($"/captcha/v2/verifications/{Id}/results", request.RequestUri.AbsolutePath);
+            Assert.Equal("?clientFailover=true", request.RequestUri.Query);
+            Assert.Equal("Bearer ak_test", request.Headers.GetValues("Authorization").Single());
+            Assert.StartsWith("trustcomponent-dotnet/", string.Join(" ", request.Headers.GetValues("User-Agent")));
+            var metadata = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(request.Headers.GetValues("TrustComponent-Sdk").Single())));
+            Assert.Equal("dotnet", (string)metadata["sdk"]);
+            Assert.Equal("test-suite/1.0", (string)metadata["integration"]);
+        }
+
+        [Fact]
+        public async Task AnInvalidWidgetTokenFailsBeforeAnyRequest()
+        {
+            var stub = new StubHandler(Ok());
+            await Assert.ThrowsAsync<VerificationTokenInvalidException>(() => Client(stub).Captcha.GetVerificationResultAsync("not-a-token"));
+            Assert.Empty(stub.Requests);
+        }
+
+        [Fact]
+        public async Task Retries503And429WithRetryAfterThenSucceeds()
+        {
+            var stub = new StubHandler(Answer(503), Answer(429, "", ("Retry-After", "0")), Ok());
+            await Client(stub).Captcha.Verifications.GetResultAsync(Guid.Parse(Id));
+            Assert.Equal(3, stub.Requests.Count);
+        }
+
+        [Fact]
+        public async Task A429WithoutRetryAfterIsFinalAndNotRetried()
+        {
+            var stub = new StubHandler(Answer(429), Ok());
+            var e = await Assert.ThrowsAsync<RateLimitException>(() => Client(stub).Captcha.Verifications.GetResultAsync(Guid.Parse(Id)));
+            Assert.Null(e.RetryAfterSeconds);
+            Assert.Single(stub.Requests);
+        }
+
+        [Fact]
+        public async Task ProblemDetailsBecomeTypedExceptionsWithTheCodeOfTheApi()
+        {
+            var e = await Assert.ThrowsAsync<NotFoundException>(() => Client(new StubHandler(Problem(404, "validation_result_not_found"))).TaxValidation.ValidationResults.GetValidationResultAsync(Guid.Parse(Id)));
+            Assert.Equal("validation_result_not_found", e.Code);
+        }
+
+        [Fact]
+        public async Task AClientFailoverRejectedByTheGatewayIsAConflict()
+        {
+            await Assert.ThrowsAsync<ConflictException>(() => Client(new StubHandler(Answer(412, "{\"reason\":\"CLIENT_FAILOVER_REJECTED\"}"))).Captcha.GetVerificationResultAsync(Token(true)));
+        }
+
+        [Fact]
+        public async Task ADeprecatedOperationWarnsOnceARetiredOneAsksForAnUpdate()
+        {
+            var deprecated = new[] { ("Deprecation", "@1799971200"), ("Sunset", "Thu, 15 Jul 2027 00:00:00 GMT") };
+            var tc = Client(new StubHandler(Ok(deprecated), Ok(deprecated), Problem(410, "operation_retired")));
+            await tc.Captcha.Verifications.GetResultAsync(Guid.Parse(Id));
+            await tc.Captcha.Verifications.GetResultAsync(Guid.Parse(Id));
+
+            Assert.Single(_warnings);
+            Assert.Contains("15 Jul 2027", _warnings[0]);
+            await Assert.ThrowsAsync<OperationRetiredException>(() => tc.Platform.Events.GetEventsAsync());
+        }
+    }
+}

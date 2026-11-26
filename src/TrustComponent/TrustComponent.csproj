@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net8.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>TrustComponent</RootNamespace>
+    <PackageId>TrustComponent</PackageId>
+    <Version>0.0.0-dev</Version>
+    <Version Condition="'$(TC_VERSION)' != ''">$(TC_VERSION.TrimStart('v'))</Version>
+    <Authors>Trustcaptcha GmbH</Authors>
+    <Company>Trustcaptcha GmbH</Company>
+    <Description>Official TrustComponent SDK for .NET (C#, F#, Visual Basic): TrustCaptcha, TrustAnalytics, TrustMonitoring, Trust VAT Checker and the platform API.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://docs.trustcomponent.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/trustcomponent/trustcomponent-dotnet</RepositoryUrl>
+    <PackageTags>trustcomponent;trustcaptcha;captcha;analytics;monitoring;vat</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS0618;CS8632</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../generated/src/TrustComponent.Generated/**/*.cs" Link="Generated/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="JsonSubTypes" Version="2.0.1" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="Polly" Version="8.1.0" />
+    <PackageReference Include="System.ComponentModel.Annotations" Version="5.0.0" />
+  </ItemGroup>
+
+</Project>
