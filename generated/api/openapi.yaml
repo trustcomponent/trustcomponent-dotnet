@@ -3,7 +3,7 @@ info:
   description: "The public API of every TrustComponent module, authenticated with\
     \ an API key (`ak_…`). Each operation carries its own version in its path."
   title: TrustComponent API
-  version: 0.0.1-beta.1
+  version: 0.0.1-beta.2
 servers:
 - description: Production
   url: https://api.trustcomponent.com
