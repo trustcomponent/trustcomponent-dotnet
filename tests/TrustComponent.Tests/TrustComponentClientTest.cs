@@ -58,7 +58,7 @@ namespace TrustComponent.Tests
 
             Assert.True(result.VerificationPassed);
             var request = stub.Requests[0];
-            Assert.Equal($"/captcha/v2/verifications/{Id}/results", request.RequestUri.AbsolutePath);
+            Assert.Equal($"/captcha/v3/verifications/{Id}/results", request.RequestUri.AbsolutePath);
             Assert.Equal("?clientFailover=true", request.RequestUri.Query);
             Assert.Equal("Bearer ak_test", request.Headers.GetValues("Authorization").Single());
             Assert.StartsWith("trustcomponent-dotnet/", string.Join(" ", request.Headers.GetValues("User-Agent")));
@@ -97,6 +97,13 @@ namespace TrustComponent.Tests
         {
             var e = await Assert.ThrowsAsync<NotFoundException>(() => Client(new StubHandler(Problem(404, "validation_result_not_found"))).TaxValidation.ValidationResults.GetValidationResultAsync(Guid.Parse(Id)));
             Assert.Equal("validation_result_not_found", e.Code);
+        }
+
+        [Fact]
+        public async Task AProjectLockedByTrustComponentIsItsOwnException()
+        {
+            var e = await Assert.ThrowsAsync<LockedException>(() => Client(new StubHandler(Problem(423, "project_locked"))).TaxValidation.ValidationResults.GetValidationResultAsync(Guid.Parse(Id)));
+            Assert.Equal("project_locked", e.Code);
         }
 
         [Fact]

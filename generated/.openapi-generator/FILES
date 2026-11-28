@@ -10,6 +10,7 @@ src/TrustComponent.Generated/Api/AnalyticsWebsitesApi.cs
 src/TrustComponent.Generated/Api/CaptchaVerificationsApi.cs
 src/TrustComponent.Generated/Api/MonitoringHeartbeatsApi.cs
 src/TrustComponent.Generated/Api/PlatformEventsApi.cs
+src/TrustComponent.Generated/Api/PlatformProjectsApi.cs
 src/TrustComponent.Generated/Api/TaxValidationSchedulesApi.cs
 src/TrustComponent.Generated/Api/TaxValidationValidationResultsApi.cs
 src/TrustComponent.Generated/Api/TaxValidationValidationsApi.cs
@@ -72,6 +73,10 @@ src/TrustComponent.Generated/Model/PlatformEventOrigin.cs
 src/TrustComponent.Generated/Model/PlatformEventRef.cs
 src/TrustComponent.Generated/Model/PlatformEventSourceEnum.cs
 src/TrustComponent.Generated/Model/PlatformEventsPage.cs
+src/TrustComponent.Generated/Model/PlatformProject.cs
+src/TrustComponent.Generated/Model/PlatformProjectModuleEnum.cs
+src/TrustComponent.Generated/Model/PlatformProjectRoleEnum.cs
+src/TrustComponent.Generated/Model/PlatformProjectsPage.cs
 src/TrustComponent.Generated/Model/TaxValidationMatchStatusEnum.cs
 src/TrustComponent.Generated/Model/TaxValidationProviderEnum.cs
 src/TrustComponent.Generated/Model/TaxValidationProviderStatusEnum.cs

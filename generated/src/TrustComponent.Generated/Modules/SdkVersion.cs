@@ -3,7 +3,7 @@ namespace TrustComponent.Generated.Modules
 {
     public static class SdkVersion
     {
-        public const string Sdk = "0.0.1-beta.2";
-        public const string Api = "0.0.1-beta.2";
+        public const string Sdk = "0.0.1-beta.3";
+        public const string Api = "0.0.1-beta.3";
     }
 }

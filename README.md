@@ -25,17 +25,18 @@ if (result.VerificationPassed == true) { /* … */ }
 
 The class is `TrustComponentClient`, because `TrustComponent` is the namespace.
 
-Create the API key (`ak_…`) in the dashboard under the project's API keys. The key decides which modules the client can use.
+Create the API key (`ak_…`) in the dashboard under the project's API keys, or under the agency's API keys to reach its client projects. The key decides which projects and modules the client can use.
 
 ## Every module
 
 The client is `module → resource → operation`, with the same names in every language:
 
 ```csharp
-await tc.Analytics.Websites.GetWebsitesAsync();
-await tc.TaxValidation.Validations.CreateValidationAsync(new TaxValidationValidationCreateParams(countryCode: "DE", rawValue: "DE811569869"));
+var projectId = (await tc.Platform.Projects.GetProjectsAsync()).Content[0].Id;
+await tc.Analytics.Websites.GetWebsitesAsync(projectId);
+await tc.TaxValidation.Validations.CreateValidationAsync(projectId, new TaxValidationValidationCreateParams(countryCode: "DE", rawValue: "DE811569869"));
 await tc.Monitoring.Heartbeats.PingHeartbeatAsync(serviceId, monitorId);
-await tc.Platform.Events.GetEventsAsync();
+await tc.Platform.Events.GetEventsOfProjectAsync(projectId);
 ```
 
 The full reference of every operation is at https://docs.trustcomponent.com.
@@ -57,7 +58,7 @@ Every request names the SDK in `User-Agent` and `TrustComponent-Sdk`, together w
 ## Errors
 
 Every error is a `TrustComponent.TrustComponentException` carrying the HTTP status and the stable `code` of the API:
-`InvalidRequestException`, `AuthenticationException`, `PermissionException`, `PlanLimitException`, `NotFoundException`, `ConflictException`, `GoneException`, `RateLimitException`, `ServerException`, `ConnectionException`, `OperationRetiredException`, `VerificationTokenInvalidException`.
+`InvalidRequestException`, `AuthenticationException`, `PermissionException`, `PlanLimitException`, `LockedException`, `NotFoundException`, `ConflictException`, `GoneException`, `RateLimitException`, `ServerException`, `ConnectionException`, `OperationRetiredException`, `VerificationTokenInvalidException`.
 
 ```csharp
 try

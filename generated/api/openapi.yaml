@@ -3,7 +3,7 @@ info:
   description: "The public API of every TrustComponent module, authenticated with\
     \ an API key (`ak_…`). Each operation carries its own version in its path."
   title: TrustComponent API
-  version: 0.0.1-beta.2
+  version: 0.0.1-beta.3
 servers:
 - description: Production
   url: https://api.trustcomponent.com
@@ -19,14 +19,16 @@ tags:
 - name: TaxValidationValidations
 - name: TaxValidationSchedules
 - name: TaxValidationValidationResults
+- name: PlatformProjects
 - name: PlatformEvents
 paths:
-  /captcha/v2/verifications/{verificationId}/results:
+  /captcha/v3/verifications/{verificationId}/results:
     get:
       description: |
         Call it from your server with the verification id from the token the widget put into your form.
-        A 429 here means the result reached its maximum retrieval count and comes without `Retry-After`;
-        it is final and is not retried.
+        Same result as getResultV2; only the error answers changed: every final refusal carries a stable `code`
+        (`result_not_released`, `result_retrieval_limit_reached`, `result_expired`), a verification of a project
+        the API key does not reach answers like one that does not exist, and no answer of this operation is a 429.
       operationId: getResult
       parameters:
       - description: ID of a verification
@@ -57,25 +59,29 @@ paths:
               schema:
                 $ref: "#/components/schemas/CaptchaVerificationResult"
           description: Result object
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
         "403":
           content: {}
-          description: Authorization header missing or api key invalid
+          description: "The API key has no access to the project of this verification\
+            \ (`code: access_denied`)"
         "404":
           content: {}
-          description: Could not find a result for given Id
+          description: No verification with this id
+        "409":
+          content: {}
+          description: "The visitor has not finished the verification yet (`code:\
+            \ result_not_released`)"
         "410":
           content: {}
-          description: The result has expired and can no longer be retrieved
+          description: "The result can no longer be retrieved: its retrieval limit\
+            \ is reached (`code: result_retrieval_limit_reached`) or it has expired\
+            \ (`code: result_expired`)"
         "412":
           content: {}
           description: "Client failover claimed, but no recent outage is on record"
-        "423":
-          content: {}
-          description: Result is not yet released
-        "429":
-          content: {}
-          description: The result has reached its maximum retrieval count and can
-            no longer be retrieved
       security:
       - bearerApiKey: []
       summary: Returns the result of a verification
@@ -117,17 +123,26 @@ paths:
           description: Batch is malformed or carries more than 50 events
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: "API key of a project without the analytics module or without\
-            \ the Member role, or tracking suspended for this subscription"
+          description: "The API key has no access to the website or lacks the Member\
+            \ role on its project (`code: access_denied`)"
         "404":
           content: {}
-          description: No website with this id in the subscription of the API key
+          description: "No website with this id, or the project has no Analytics module"
         "413":
           content: {}
           description: Request body exceeds 1 MB
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
         "429":
           content: {}
           description: Too many batches for this API key
@@ -147,12 +162,22 @@ paths:
       - AnalyticsServerEvents
       x-tc-module: analytics
       x-tc-resource: ServerEvents
-  /analytics/v1/websites:
+  /analytics/v2/projects/{projectId}/websites:
     get:
       description: |
-        Every website of the project the API key belongs to, oldest first, with the id the statistics endpoints take.
+        Every website of the project, oldest first, with the id the statistics endpoints take. Same as getWebsitesV1, but names its
+        project in the path, so a key of an agency can list the websites of each client project it reaches. A key of a project uses its own project id.
       operationId: getWebsites
       parameters:
+      - description: Id of the project
+        explode: false
+        in: path
+        name: projectId
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
       - description: Zero-based page index
         explode: true
         in: query
@@ -187,10 +212,14 @@ paths:
           description: Websites
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
         "403":
           content: {}
-          description: API key of a project without the analytics module
+          description: "The API key has no access to this project (`code: access_denied`)"
+        "404":
+          content: {}
+          description: The project has no Analytics module
         "429":
           content: {}
           description: Too many requests for this API key
@@ -205,7 +234,7 @@ paths:
               style: simple
       security:
       - bearerApiKey: []
-      summary: Lists the websites of the subscription of the API key
+      summary: Lists the websites of a project
       tags:
       - AnalyticsWebsites
       x-tc-module: analytics
@@ -280,14 +309,23 @@ paths:
             \ retention"
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: "API key of a project without the analytics module, or statistics\
-            \ suspended while the subscription is locked or its trial has expired"
+          description: "The API key has no access to the project of this website (`code:\
+            \ access_denied`)"
         "404":
           content: {}
-          description: No website with this id in the subscription of the API key
+          description: "No website with this id, or the project has no Analytics module"
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
         "429":
           content: {}
           description: Too many requests for this API key
@@ -384,14 +422,23 @@ paths:
             \ beyond the retention"
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: "API key of a project without the analytics module, or statistics\
-            \ suspended while the subscription is locked or its trial has expired"
+          description: "The API key has no access to the project of this website (`code:\
+            \ access_denied`)"
         "404":
           content: {}
-          description: No website with this id in the subscription of the API key
+          description: "No website with this id, or the project has no Analytics module"
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
         "429":
           content: {}
           description: Too many requests for this API key
@@ -510,14 +557,23 @@ paths:
             \ beyond the retention"
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: "API key of a project without the analytics module, or statistics\
-            \ suspended while the subscription is locked or its trial has expired"
+          description: "The API key has no access to the project of this website (`code:\
+            \ access_denied`)"
         "404":
           content: {}
-          description: No website with this id in the subscription of the API key
+          description: "No website with this id, or the project has no Analytics module"
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
         "429":
           content: {}
           description: Too many requests for this API key
@@ -611,14 +667,23 @@ paths:
             \ retention"
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: "API key of a project without the analytics module, or statistics\
-            \ suspended while the subscription is locked or its trial has expired"
+          description: "The API key has no access to the project of this website (`code:\
+            \ access_denied`)"
         "404":
           content: {}
-          description: No website with this id in the subscription of the API key
+          description: "No website with this id, or the project has no Analytics module"
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
         "429":
           content: {}
           description: Too many requests for this API key
@@ -664,14 +729,23 @@ paths:
           description: Realtime snapshot
         "401":
           content: {}
-          description: API key missing or unknown
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: "API key of a project without the analytics module, or statistics\
-            \ suspended while the subscription is locked or its trial has expired"
+          description: "The API key has no access to the project of this website (`code:\
+            \ access_denied`)"
         "404":
           content: {}
-          description: No website with this id in the subscription of the API key
+          description: "No website with this id, or the project has no Analytics module"
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
         "429":
           content: {}
           description: Too many requests for this API key
@@ -722,13 +796,24 @@ paths:
           description: Ping registered
         "401":
           content: {}
-          description: Missing or invalid API key
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`); choose\
+            \ a plan to continue"
         "403":
           content: {}
-          description: API key not permitted for this monitor
+          description: "The API key has no access to this service or lacks the MEMBER\
+            \ role on its project (`code: access_denied`)"
         "404":
           content: {}
-          description: Service or heartbeat monitor not found
+          description: "Service or heartbeat monitor not found, or the project has\
+            \ no Monitoring module"
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
       security:
       - bearerApiKey: []
       summary: Registers a heartbeat ping of a heartbeat monitor
@@ -736,9 +821,22 @@ paths:
       - MonitoringHeartbeats
       x-tc-module: monitoring
       x-tc-resource: Heartbeats
-  /taxvalidation/v1/validations:
+  /taxvalidation/v2/projects/{projectId}/validations:
     post:
+      description: "Same as createValidationV1, but names its project in the path,\
+        \ so a key of an agency can validate for each client project it reaches. A\
+        \ key of a project uses its own project id."
       operationId: createValidation
+      parameters:
+      - description: Id of the project
+        explode: false
+        in: path
+        name: projectId
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
       requestBody:
         content:
           application/json:
@@ -747,6 +845,12 @@ paths:
         description: Validation input
         required: true
       responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaxValidationValidation"
+          description: Validation already submitted with this idempotency key
         "201":
           content:
             application/json:
@@ -759,29 +863,53 @@ paths:
               schema:
                 $ref: "#/components/schemas/TaxValidationValidation"
           description: "Validation accepted, processing asynchronously"
-        "401":
-          content: {}
-          description: Missing or invalid API key
-        "403":
-          content: {}
-          description: API key not permitted to perform validation
-        "422":
+        "400":
           content: {}
           description: Input format invalid or scheme not supported
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Trial of the module ended (`code: trial_expired`), or the\
+            \ plan does not include it (`code: feature_not_included`)"
+        "403":
+          content: {}
+          description: "The API key has no access to this project or lacks the MEMBER\
+            \ role on it (`code: access_denied`)"
+        "404":
+          content: {}
+          description: The project has no VAT Checker module
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
       security:
       - bearerApiKey: []
-      summary: Submits a validation request via API key (programmatic integration)
+      summary: Validates a tax identifier for a project
       tags:
       - TaxValidationValidations
       x-tc-module: taxvalidation
       x-tc-resource: Validations
-  /taxvalidation/v1/validations/batch:
+  /taxvalidation/v2/projects/{projectId}/validations/batch:
     post:
-      description: "Every item is accepted as a PENDING validation request and processed\
+      description: "Same as createValidationBatchV1, but names its project in the\
+        \ path. Every item is accepted as a PENDING validation request and processed\
         \ asynchronously; the per-item result is delivered via webhook (or can be\
-        \ polled). The response carries the created requests in input order, each\
-        \ without an outcome yet. A batch is always accepted or rejected as a whole."
+        \ polled). The response carries the created requests in input order. A batch\
+        \ is always accepted or rejected as a whole."
       operationId: createValidationBatch
+      parameters:
+      - description: Id of the project
+        explode: false
+        in: path
+        name: projectId
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
       requestBody:
         content:
           application/json:
@@ -799,28 +927,50 @@ paths:
                 type: array
           description: Batch accepted; every item created as PENDING and processed
             asynchronously (result delivered via webhook)
-        "401":
-          content: {}
-          description: Missing or invalid API key
-        "402":
-          content: {}
-          description: Tax identifier limit of the plan reached
-        "403":
-          content: {}
-          description: API key not permitted to perform validation
-        "422":
+        "400":
           content: {}
           description: "Invalid item or more than 1,000 items"
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Tax identifier limit of the plan reached (`code: plan_limit_reached`)\
+            \ or trial of the module ended (`code: trial_expired`)"
+        "403":
+          content: {}
+          description: "The API key has no access to this project or lacks the MEMBER\
+            \ role on it (`code: access_denied`)"
+        "404":
+          content: {}
+          description: The project has no VAT Checker module
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
       security:
       - bearerApiKey: []
-      summary: Submits multiple validation requests in one call via API key
+      summary: Submits multiple validation requests for a project in one call
       tags:
       - TaxValidationValidations
       x-tc-module: taxvalidation
       x-tc-resource: Validations
-  /taxvalidation/v1/schedules:
+  /taxvalidation/v2/projects/{projectId}/schedules:
     post:
+      description: "Same as createScheduleV1, but names its project in the path, so\
+        \ a key of an agency can create schedules in each client project it reaches."
       operationId: createSchedule
+      parameters:
+      - description: Id of the project
+        explode: false
+        in: path
+        name: projectId
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
       requestBody:
         content:
           application/json:
@@ -835,19 +985,31 @@ paths:
               schema:
                 $ref: "#/components/schemas/TaxValidationSchedule"
           description: Schedule created
-        "401":
-          content: {}
-          description: Missing or invalid API key
-        "403":
-          content: {}
-          description: API key not permitted
-        "422":
+        "400":
           content: {}
           description: Input format invalid or scheme not supported
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Scheduled validation not included in the plan (`code: feature_not_included`)\
+            \ or trial of the module ended (`code: trial_expired`)"
+        "403":
+          content: {}
+          description: "The API key has no access to this project or lacks the MEMBER\
+            \ role on it (`code: access_denied`)"
+        "404":
+          content: {}
+          description: The project has no VAT Checker module
+        "423":
+          content: {}
+          description: "Project locked by TrustComponent (`code: project_locked`);\
+            \ only support can unlock it"
       security:
       - bearerApiKey: []
-      summary: Creates a recurring validation schedule via API key (countryCode +
-        rawValue; TaxIdentifier derived server-side)
+      summary: Creates a recurring validation schedule for a project
       tags:
       - TaxValidationSchedules
       x-tc-module: taxvalidation
@@ -922,6 +1084,54 @@ paths:
       - TaxValidationValidationResults
       x-tc-module: taxvalidation
       x-tc-resource: ValidationResults
+  /platform/v1/projects:
+    get:
+      description: |
+        Every project the API key may act on, sorted by name, with its modules and the roles the key holds there. A key of
+        a project returns its own project; a key of an agency returns the client projects in its scope.
+      operationId: getProjects
+      parameters:
+      - description: Zero-based page index
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 0
+          format: int32
+          minimum: 0
+          type: integer
+        style: form
+      - description: Number of entries per page
+        explode: true
+        in: query
+        name: pageSize
+        required: false
+        schema:
+          default: 25
+          format: int32
+          maximum: 100
+          minimum: 1
+          type: integer
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformProjectsPage"
+          description: One page of projects
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+      security:
+      - bearerApiKey: []
+      summary: Lists the projects the API key reaches
+      tags:
+      - PlatformProjects
+      x-tc-module: platform
+      x-tc-resource: Projects
   /platform/v1/events:
     get:
       description: |
@@ -994,21 +1204,234 @@ paths:
               schema:
                 $ref: "#/components/schemas/PlatformEventsPage"
           description: One page of events
-        "401":
-          content: {}
-          description: Missing or invalid API key
-        "402":
-          content: {}
-          description: Audit log access not included or project locked
-        "403":
-          content: {}
-          description: API key without the Auditor role
-        "422":
+        "400":
           content: {}
           description: Invalid time range or cursor
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Audit log access not included in the plan (`code: feature_not_included`)"
+        "403":
+          content: {}
+          description: "API key without the Auditor role (`code: access_denied`)"
+        "423":
+          content: {}
+          description: "Project (`code: project_locked`) or agency (`code: agency_locked`)\
+            \ locked by TrustComponent; only support can unlock it"
       security:
       - bearerApiKey: []
       summary: Returns the audit log events of a time range
+      tags:
+      - PlatformEvents
+      x-tc-module: platform
+      x-tc-resource: Events
+  /platform/v1/projects/{projectId}/events:
+    get:
+      description: |
+        Returns the audit log events of the project and of all its modules, newest first, within the audit log retention of
+        the project's plan. A key of a project reads its own project; a key of an agency reads every client project it
+        reaches on which it holds the Auditor role. Paging works as in getEventsV1.
+      operationId: getEventsOfProject
+      parameters:
+      - description: Id of the project
+        explode: false
+        in: path
+        name: projectId
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
+      - description: "Start of the time range (inclusive), ISO 8601 in UTC. Defaults\
+          \ to 24 hours before `to`."
+        explode: true
+        in: query
+        name: from
+        required: false
+        schema:
+          example: 2020-01-01T13:30:05.941Z
+          type: string
+        style: form
+      - description: "End of the time range (inclusive), ISO 8601 in UTC. Defaults\
+          \ to now."
+        explode: true
+        in: query
+        name: to
+        required: false
+        schema:
+          example: 2020-01-02T13:30:05.941Z
+          type: string
+        style: form
+      - description: "Position to continue after, taken from `nextCursor` of the previous\
+          \ response. When set, `page` is ignored."
+        explode: true
+        in: query
+        name: cursor
+        required: false
+        schema:
+          example: MjAyNi0wOS0wMVQxMzozMDowNS45NDFafGNjMmUyZDVlLWQxZWYtNGE3Zi1hN2JkLWRlYzViMzdkZjQ3YQ
+          type: string
+        style: form
+      - description: "Zero-based page index, ignored when `cursor` is set"
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 0
+          example: 0
+          format: int32
+          minimum: 0
+          type: integer
+        style: form
+      - description: Number of entries per page
+        explode: true
+        in: query
+        name: pageSize
+        required: false
+        schema:
+          default: 100
+          example: 100
+          format: int32
+          maximum: 1000
+          minimum: 1
+          type: integer
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformEventsPage"
+          description: One page of events
+        "400":
+          content: {}
+          description: Invalid time range or cursor
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Audit log access not included in the plan (`code: feature_not_included`)"
+        "403":
+          content: {}
+          description: "The API key has no access to this project or lacks the Auditor\
+            \ role on it (`code: access_denied`)"
+        "423":
+          content: {}
+          description: "Project (`code: project_locked`) or agency (`code: agency_locked`)\
+            \ locked by TrustComponent; only support can unlock it"
+      security:
+      - bearerApiKey: []
+      summary: Returns the audit log events of a project
+      tags:
+      - PlatformEvents
+      x-tc-module: platform
+      x-tc-resource: Events
+  /platform/v1/agencies/{agencyId}/events:
+    get:
+      description: |
+        Returns the audit log events of the agency itself, newest first, within the audit log retention of its plan. Only a
+        key of this agency with the Auditor role reads it; client projects are read with getEventsOfProjectV1.
+        Paging works as in getEventsV1.
+      operationId: getEventsOfAgency
+      parameters:
+      - description: Id of the agency
+        explode: false
+        in: path
+        name: agencyId
+        required: true
+        schema:
+          format: uuid
+          type: string
+        style: simple
+      - description: "Start of the time range (inclusive), ISO 8601 in UTC. Defaults\
+          \ to 24 hours before `to`."
+        explode: true
+        in: query
+        name: from
+        required: false
+        schema:
+          example: 2020-01-01T13:30:05.941Z
+          type: string
+        style: form
+      - description: "End of the time range (inclusive), ISO 8601 in UTC. Defaults\
+          \ to now."
+        explode: true
+        in: query
+        name: to
+        required: false
+        schema:
+          example: 2020-01-02T13:30:05.941Z
+          type: string
+        style: form
+      - description: "Position to continue after, taken from `nextCursor` of the previous\
+          \ response. When set, `page` is ignored."
+        explode: true
+        in: query
+        name: cursor
+        required: false
+        schema:
+          example: MjAyNi0wOS0wMVQxMzozMDowNS45NDFafGNjMmUyZDVlLWQxZWYtNGE3Zi1hN2JkLWRlYzViMzdkZjQ3YQ
+          type: string
+        style: form
+      - description: "Zero-based page index, ignored when `cursor` is set"
+        explode: true
+        in: query
+        name: page
+        required: false
+        schema:
+          default: 0
+          example: 0
+          format: int32
+          minimum: 0
+          type: integer
+        style: form
+      - description: Number of entries per page
+        explode: true
+        in: query
+        name: pageSize
+        required: false
+        schema:
+          default: 100
+          example: 100
+          format: int32
+          maximum: 1000
+          minimum: 1
+          type: integer
+        style: form
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformEventsPage"
+          description: One page of events
+        "400":
+          content: {}
+          description: Invalid time range or cursor
+        "401":
+          content: {}
+          description: "API key missing (`code: credentials_missing`) or invalid (`code:\
+            \ credentials_invalid`)"
+        "402":
+          content: {}
+          description: "Audit log access not included in the plan (`code: feature_not_included`)"
+        "403":
+          content: {}
+          description: "The API key has no access to this agency or lacks its Auditor\
+            \ role (`code: access_denied`)"
+        "423":
+          content: {}
+          description: "Project (`code: project_locked`) or agency (`code: agency_locked`)\
+            \ locked by TrustComponent; only support can unlock it"
+      security:
+      - bearerApiKey: []
+      summary: Returns the audit log events of an agency
       tags:
       - PlatformEvents
       x-tc-module: platform
@@ -1038,6 +1461,16 @@ components:
         example: false
         type: boolean
       style: form
+    AnalyticsProjectIdParamV2:
+      description: Id of the project
+      explode: false
+      in: path
+      name: projectId
+      required: true
+      schema:
+        format: uuid
+        type: string
+      style: simple
     AnalyticsWebsiteIdParamV1:
       description: "Id of the website, as listed by GET /websites"
       explode: false
@@ -1158,6 +1591,61 @@ components:
       explode: false
       in: path
       name: monitorId
+      required: true
+      schema:
+        format: uuid
+        type: string
+      style: simple
+    TaxValidationProjectIdParamV2:
+      description: Id of the project
+      explode: false
+      in: path
+      name: projectId
+      required: true
+      schema:
+        format: uuid
+        type: string
+      style: simple
+    PlatformPageQueryParamV1:
+      description: Zero-based page index
+      explode: true
+      in: query
+      name: page
+      required: false
+      schema:
+        default: 0
+        format: int32
+        minimum: 0
+        type: integer
+      style: form
+    PlatformPageSizeQueryParamV1:
+      description: Number of entries per page
+      explode: true
+      in: query
+      name: pageSize
+      required: false
+      schema:
+        default: 25
+        format: int32
+        maximum: 100
+        minimum: 1
+        type: integer
+      style: form
+    PlatformProjectIdParamV1:
+      description: Id of the project
+      explode: false
+      in: path
+      name: projectId
+      required: true
+      schema:
+        format: uuid
+        type: string
+      style: simple
+    PlatformAgencyIdParamV1:
+      description: Id of the agency
+      explode: false
+      in: path
+      name: agencyId
       required: true
       schema:
         format: uuid
@@ -3556,6 +4044,112 @@ components:
       - validationResultId
       - verificationMethod
       type: object
+    PlatformProjectsPage:
+      description: One page of projects
+      example:
+        content:
+        - id: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
+          name: My company
+          modules:
+          - CAPTCHA
+          - ANALYTICS
+          roles:
+          - MEMBER
+        - id: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
+          name: My company
+          modules:
+          - CAPTCHA
+          - ANALYTICS
+          roles:
+          - MEMBER
+        page: 0
+        pageSize: 25
+        totalElements: 3
+      properties:
+        content:
+          description: "Projects of this page, sorted by name"
+          items:
+            $ref: "#/components/schemas/PlatformProject"
+          type: array
+        page:
+          description: Zero-based index of this page
+          example: 0
+          format: int32
+          type: integer
+        pageSize:
+          description: Number of entries per page
+          example: 25
+          format: int32
+          type: integer
+        totalElements:
+          description: Number of projects the API key reaches
+          example: 3
+          format: int64
+          type: integer
+      required:
+      - content
+      - page
+      - pageSize
+      - totalElements
+      type: object
+    PlatformProject:
+      description: A project the API key reaches
+      example:
+        id: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
+        name: My company
+        modules:
+        - CAPTCHA
+        - ANALYTICS
+        roles:
+        - MEMBER
+      properties:
+        id:
+          description: "Id of the project, used in the paths `/projects/{projectId}/…\
+            `"
+          example: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
+          format: uuid
+          type: string
+        name:
+          description: Name of the project
+          example: My company
+          type: string
+        modules:
+          description: Modules the project uses
+          example:
+          - CAPTCHA
+          - ANALYTICS
+          items:
+            $ref: "#/components/schemas/PlatformProjectModuleEnum"
+          type: array
+        roles:
+          description: Roles the API key holds on this project
+          example:
+          - MEMBER
+          items:
+            $ref: "#/components/schemas/PlatformProjectRoleEnum"
+          type: array
+      required:
+      - id
+      - modules
+      - name
+      - roles
+      type: object
+    PlatformProjectModuleEnum:
+      enum:
+      - CAPTCHA
+      - ANALYTICS
+      - MONITORING
+      - TAX_VALIDATION
+      type: string
+    PlatformProjectRoleEnum:
+      enum:
+      - MEMBER
+      - PRODUCT_MANAGER
+      - BILLING
+      - AUDITOR
+      - LEGAL
+      - ADMIN
+      type: string
     PlatformEventsPage:
       description: One page of audit log events
       example:

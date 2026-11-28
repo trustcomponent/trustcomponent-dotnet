@@ -7,10 +7,12 @@ namespace TrustComponent.Generated.Modules
 {
     public class PlatformModule
     {
+        public PlatformProjectsApi Projects { get; }
         public PlatformEventsApi Events { get; }
 
         public PlatformModule(HttpClient client, Configuration configuration)
         {
+            Projects = new PlatformProjectsApi(client, configuration);
             Events = new PlatformEventsApi(client, configuration);
         }
     }
