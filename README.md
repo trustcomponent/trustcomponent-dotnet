@@ -20,7 +20,7 @@ using TrustComponent;
 
 using var tc = new TrustComponentClient("ak_…");
 var result = await tc.Captcha.GetVerificationResultAsync(Request.Form["tc-verification-token"]);
-if (result.VerificationPassed == true) { /* … */ }
+if (result.VerificationPassed) { /* … */ }
 ```
 
 The class is `TrustComponentClient`, because `TrustComponent` is the namespace.

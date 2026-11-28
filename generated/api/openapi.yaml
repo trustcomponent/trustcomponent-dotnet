@@ -3,7 +3,7 @@ info:
   description: "The public API of every TrustComponent module, authenticated with\
     \ an API key (`ak_…`). Each operation carries its own version in its path."
   title: TrustComponent API
-  version: 0.0.1-beta.3
+  version: 0.0.1-beta.4
 servers:
 - description: Production
   url: https://api.trustcomponent.com
@@ -26,9 +26,8 @@ paths:
     get:
       description: |
         Call it from your server with the verification id from the token the widget put into your form.
-        Same result as getResultV2; only the error answers changed: every final refusal carries a stable `code`
-        (`result_not_released`, `result_retrieval_limit_reached`, `result_expired`), a verification of a project
-        the API key does not reach answers like one that does not exist, and no answer of this operation is a 429.
+        Every refusal that will not change on a retry carries a stable `code`, so your code can tell a visitor who
+        has not finished from a result that was already retrieved or has expired.
       operationId: getResult
       parameters:
       - description: ID of a verification
@@ -81,7 +80,8 @@ paths:
             \ (`code: result_expired`)"
         "412":
           content: {}
-          description: "Client failover claimed, but no recent outage is on record"
+          description: "Client failover claimed, but no recent outage is on record\
+            \ (`code: client_failover_rejected`)"
       security:
       - bearerApiKey: []
       summary: Returns the result of a verification
@@ -823,9 +823,11 @@ paths:
       x-tc-resource: Heartbeats
   /taxvalidation/v2/projects/{projectId}/validations:
     post:
-      description: "Same as createValidationV1, but names its project in the path,\
-        \ so a key of an agency can validate for each client project it reaches. A\
-        \ key of a project uses its own project id."
+      description: |
+        Checks one tax identifier against the registry of its country. Most checks finish within the request and
+        answer 201 with the outcome; when the registry is slow or unavailable the answer is 202 with status PENDING,
+        and the result follows by webhook or through getValidationResultV1. A key of an agency validates for each
+        client project it reaches; a key of a project uses its own project id.
       operationId: createValidation
       parameters:
       - description: Id of the project
@@ -894,11 +896,11 @@ paths:
       x-tc-resource: Validations
   /taxvalidation/v2/projects/{projectId}/validations/batch:
     post:
-      description: "Same as createValidationBatchV1, but names its project in the\
-        \ path. Every item is accepted as a PENDING validation request and processed\
-        \ asynchronously; the per-item result is delivered via webhook (or can be\
-        \ polled). The response carries the created requests in input order. A batch\
-        \ is always accepted or rejected as a whole."
+      description: |
+        Accepts up to 1,000 tax identifiers at once. Every item becomes a validation with status PENDING and is
+        checked in the background; each result arrives by webhook or through getValidationResultV1. The answer lists
+        the validations in the order of the items. A batch is accepted or rejected as a whole: one invalid item
+        rejects all of them.
       operationId: createValidationBatch
       parameters:
       - description: Id of the project
@@ -958,8 +960,10 @@ paths:
       x-tc-resource: Validations
   /taxvalidation/v2/projects/{projectId}/schedules:
     post:
-      description: "Same as createScheduleV1, but names its project in the path, so\
-        \ a key of an agency can create schedules in each client project it reaches."
+      description: |
+        Re-validates one tax identifier every month, quarter or year and stores each result like a single
+        validation. Needs the scheduled validation of the plan. A key of an agency creates schedules in each client
+        project it reaches.
       operationId: createSchedule
       parameters:
       - description: Id of the project
@@ -1016,6 +1020,7 @@ paths:
       x-tc-resource: Schedules
   /taxvalidation/v1/schedules/{scheduleId}:
     delete:
+      description: Results the schedule already produced stay.
       operationId: deleteSchedule
       parameters:
       - description: Id of the schedule
@@ -1049,6 +1054,8 @@ paths:
       x-tc-resource: Schedules
   /taxvalidation/v1/validation-results/{validationResultId}:
     get:
+      description: "The result of a finished validation, with the input it was run\
+        \ with, the outcome, what the registry returned and the match verdicts."
       operationId: getValidationResult
       parameters:
       - description: Id of the validation result
@@ -1714,36 +1721,46 @@ components:
   schemas:
     CaptchaVerificationResult:
       example:
-        captchaId: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
-        verificationId: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
+        captchaId: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
+        verificationId: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
         verificationPassed: true
-        score: 0.08008281904610115
-        decisionType: decisionType
-        decisionAction: decisionAction
-        gatewayFailoverActive: true
+        score: 0.3
+        decisionType: STANDARD
+        decisionAction: ALLOW
+        gatewayFailoverActive: false
         riskScoringEnabled: true
-        minimalDataModeEnabled: true
-        origin: origin
-        ipAddress: ipAddress
-        countryCode: countryCode
-        deviceFamily: deviceFamily
-        operatingSystem: operatingSystem
-        browser: browser
-        verificationStartedAt: verificationStartedAt
-        verificationFinishedAt: verificationFinishedAt
-        resultExpiresAt: resultExpiresAt
-        resultFirstFetchedAt: resultFirstFetchedAt
-        resultLastFetchedAt: resultLastFetchedAt
+        minimalDataModeEnabled: false
+        origin: https://www.example.com
+        ipAddress: 203.0.113.7
+        countryCode: DE
+        deviceFamily: Mac
+        operatingSystem: Mac OS X
+        browser: Firefox
+        verificationStartedAt: 2020-01-01T13:30:05.941Z
+        verificationFinishedAt: 2020-01-01T13:30:09.512Z
+        resultExpiresAt: 2020-01-01T13:45:09.512Z
+        resultFirstFetchedAt: 2020-01-01T13:30:10.106Z
+        resultLastFetchedAt: 2020-01-01T13:30:10.106Z
       properties:
         captchaId:
+          description: Id of the captcha (in the dashboard) the verification ran on.
+          example: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
           format: uuid
           type: string
         verificationId:
+          description: "Id of the verification, the one from the token."
+          example: cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a
           format: uuid
           type: string
         verificationPassed:
+          description: Whether the visitor passed the CAPTCHA. The field most integrations
+            act on.
+          example: true
           type: boolean
         score:
+          description: "Risk that the request is automated, from 0 (probably human)\
+            \ to 1 (probably automated)."
+          example: 0.3
           format: double
           maximum: 1
           minimum: 0
@@ -1752,43 +1769,92 @@ components:
           description: "How the verification outcome was determined. Possible values\
             \ include STANDARD, BYPASS_KEY, CUSTOM_ACCESS_RULE, GLOBAL_IP_ACCESS_RULE,\
             \ FAILOVER, FAILOVER_TOLERANCE."
+          example: STANDARD
           type: string
         decisionAction:
           description: "The recommended action for this verification. Possible values\
             \ include NO_ACTION, ALLOW, BLOCK, CUSTOM."
+          example: ALLOW
           type: string
         gatewayFailoverActive:
           description: True when the gateway synthesized this result because the captcha
             service was unreachable.
+          example: false
           type: boolean
         riskScoringEnabled:
+          description: Whether the risk analysis of the captcha was switched on for
+            this verification.
+          example: true
           type: boolean
         minimalDataModeEnabled:
+          description: "Whether the captcha runs in minimal data mode; then origin,\
+            \ IP address and device fields are empty."
+          example: false
           type: boolean
         origin:
+          description: Origin of the page the widget ran on.
+          example: https://www.example.com
           type: string
         ipAddress:
+          description: IP address of the visitor.
+          example: 203.0.113.7
           type: string
         countryCode:
           description: Two-letter ISO 3166-1 alpha-2 country code derived from the
             client IP. Empty string if not resolvable.
+          example: DE
           type: string
         deviceFamily:
+          description: "Device family of the visitor, from the user agent."
+          example: Mac
           type: string
         operatingSystem:
+          description: "Operating system of the visitor, from the user agent."
+          example: Mac OS X
           type: string
         browser:
+          description: "Browser of the visitor, from the user agent."
+          example: Firefox
           type: string
         verificationStartedAt:
+          description: When the widget started the verification.
+          example: 2020-01-01T13:30:05.941Z
           type: string
         verificationFinishedAt:
+          description: When the visitor finished the verification.
+          example: 2020-01-01T13:30:09.512Z
           type: string
         resultExpiresAt:
+          description: Until when the result can be retrieved.
+          example: 2020-01-01T13:45:09.512Z
           type: string
         resultFirstFetchedAt:
+          description: When the result was retrieved for the first time.
+          example: 2020-01-01T13:30:10.106Z
           type: string
         resultLastFetchedAt:
+          description: When the result was retrieved for the last time.
+          example: 2020-01-01T13:30:10.106Z
           type: string
+      required:
+      - browser
+      - captchaId
+      - countryCode
+      - decisionAction
+      - decisionType
+      - deviceFamily
+      - gatewayFailoverActive
+      - ipAddress
+      - minimalDataModeEnabled
+      - operatingSystem
+      - origin
+      - resultExpiresAt
+      - riskScoringEnabled
+      - score
+      - verificationFinishedAt
+      - verificationId
+      - verificationPassed
+      - verificationStartedAt
       type: object
     AnalyticsServerEventBatchCreateParams:
       example:
@@ -3297,6 +3363,9 @@ components:
       - MATCHES
       type: string
     TaxValidationProviderEnum:
+      description: "Registry that answered or should answer: VIES (EU), BZST (Germany),\
+        \ HMRC (United Kingdom), SWISS_UID (Switzerland), BRREG (Norway), ABR (Australia),\
+        \ NZBN (New Zealand); MANUAL for a manual review."
       enum:
       - VIES
       - BZST
@@ -3337,14 +3406,20 @@ components:
           example: DE
           type: string
         rawValue:
+          description: "The tax identifier as you have it; spaces, dots, dashes and\
+            \ underscores are removed, at most 20 characters remain."
           example: DE123456789
           type: string
         companyName:
+          description: "Company name to compare with the registry, at most 256 characters."
           nullable: true
           type: string
         address:
           $ref: "#/components/schemas/TaxValidationTaxAddress"
         requesterVatId:
+          description: Your own VAT ID. A German one makes the BZSt confirm a non-German
+            EU VAT ID (qualified confirmation); VIES receives it for its qualified
+            check.
           nullable: true
           type: string
         customerMetadata:
@@ -3358,9 +3433,13 @@ components:
         preferredProvider:
           $ref: "#/components/schemas/TaxValidationProviderEnum"
         idempotencyKey:
+          description: "Your key for this request. Sent again with the same key, the\
+            \ request is not processed twice and the answer is the first validation."
           nullable: true
           type: string
         correlationId:
+          description: "Your own id for this request, returned unchanged with the\
+            \ validation and its result."
           nullable: true
           type: string
         attachSchedule:
@@ -3538,9 +3617,11 @@ components:
         correlationId: correlationId
       properties:
         validationRequestId:
+          description: Id of the validation request.
           format: uuid
           type: string
         validationResultId:
+          description: "Id of the result, once the check is finished."
           format: uuid
           nullable: true
           type: string
@@ -3563,6 +3644,7 @@ components:
         responseData:
           $ref: "#/components/schemas/TaxValidationValidationResponseData"
         checkedAt:
+          description: When the registry answered.
           nullable: true
           type: string
         failureReason:
@@ -3577,9 +3659,11 @@ components:
           nullable: true
           type: string
         idempotencyKey:
+          description: The idempotencyKey of the request.
           nullable: true
           type: string
         correlationId:
+          description: The correlationId of the request.
           nullable: true
           type: string
       required:
@@ -3597,24 +3681,29 @@ components:
         countryCode: countryCode
       properties:
         street:
+          description: Street and house number.
           nullable: true
           type: string
         postalCode:
+          description: Postal code.
           nullable: true
           type: string
         city:
+          description: City.
           nullable: true
           type: string
         region:
+          description: "Region or state, where the country has them."
           nullable: true
           type: string
         countryCode:
+          description: "Country, ISO 3166 alpha-2."
           nullable: true
           type: string
       type: object
     TaxValidationValidationScheduleAttachParams:
-      description: Optional sub-object that turns a one-off ValidationRequest into
-        a recurring schedule.
+      description: "Also re-validate this identifier on a schedule, like createScheduleV2\
+        \ does."
       example:
         frequency: MONTHLY
         mode: AUTOMATIC
@@ -3629,9 +3718,12 @@ components:
         preferredProvider:
           $ref: "#/components/schemas/TaxValidationProviderEnum"
         manualReviewOnAutomaticFailure:
+          description: Whether validations of the schedule go to manual review when
+            they cannot be completed automatically. Defaults to true.
           nullable: true
           type: boolean
         isEnabled:
+          description: Whether the schedule runs. Defaults to true.
           nullable: true
           type: boolean
       required:
@@ -3697,18 +3789,26 @@ components:
         providerMessage: providerMessage
       properties:
         companyName:
+          description: Company name as the registry has it.
           nullable: true
           type: string
         address:
           $ref: "#/components/schemas/TaxValidationTaxAddress"
         sourceReference:
+          description: "Reference of the registry for this check, for VIES the consultation\
+            \ number."
           nullable: true
           type: string
         providerMessage:
+          description: "Message of the registry, where it sent one."
           nullable: true
           type: string
       type: object
     TaxValidationValidationRequestStatusEnum:
+      description: "PENDING accepted, PROCESSING at the registry, WAITING_FOR_RETRY\
+        \ the registry was unavailable and is asked again at nextRetryAt, WAITING_FOR_MANUAL_REVIEW\
+        \ in the manual review queue, COMPLETED the result is there, CANCELLED stopped\
+        \ without result."
       enum:
       - PENDING
       - PROCESSING
@@ -3718,6 +3818,11 @@ components:
       - CANCELLED
       type: string
     TaxValidationValidationOutcomeEnum:
+      description: "VALID the registry confirmed the identifier, INVALID it rejected\
+        \ it (not registered, deregistered or inactive), UNKNOWN no verdict, SOURCE_UNAVAILABLE\
+        \ the registry could not be reached after every retry, NOT_SUPPORTED no registry\
+        \ checks this scheme automatically, PLAN_RESTRICTED the registry needs the\
+        \ all-registries option of the plan."
       enum:
       - VALID
       - INVALID
@@ -3727,6 +3832,9 @@ components:
       - PLAN_RESTRICTED
       type: string
     TaxValidationProviderStatusEnum:
+      description: "What technically happened at the registry. SOURCE_TIMEOUT, SOURCE_UNAVAILABLE,\
+        \ RATE_LIMITED and TECHNICAL_ERROR are retried automatically; NOT_USED for\
+        \ a manual result."
       enum:
       - SUCCESS
       - INVALID_INPUT
@@ -3743,6 +3851,10 @@ components:
       - NOT_USED
       type: string
     TaxValidationMatchStatusEnum:
+      description: "MATCH the registry confirms your value, NO_MATCH it contradicts\
+        \ it, PARTIAL_MATCH some address fields match and others do not, NOT_REQUESTED\
+        \ you did not send the field, NOT_PROVIDED the registry returned nothing for\
+        \ it, UNKNOWN not evaluated (the outcome was not VALID)."
       enum:
       - MATCH
       - NO_MATCH
@@ -3752,22 +3864,27 @@ components:
       - UNKNOWN
       type: string
     TaxValidationValidationFrequencyEnum:
+      description: How often the schedule re-validates.
       enum:
       - MONTHLY
       - QUARTERLY
       - YEARLY
       type: string
     TaxValidationValidationModeEnum:
+      description: "AUTOMATIC asks the registry, MANUAL puts every run into the manual\
+        \ review queue."
       enum:
       - AUTOMATIC
       - MANUAL
       type: string
     TaxValidationVerificationMethodEnum:
+      description: "AUTOMATIC the registry decided, MANUAL a reviewer."
       enum:
       - AUTOMATIC
       - MANUAL
       type: string
     TaxValidationTaxIdentifierSchemeEnum:
+      description: "The kind of tax identifier, derived from the country code."
       enum:
       - EU_VAT
       - UK_VAT
@@ -3810,14 +3927,20 @@ components:
           example: DE
           type: string
         rawValue:
+          description: "The tax identifier as you have it; spaces, dots, dashes and\
+            \ underscores are removed, at most 20 characters remain."
           example: DE123456789
           type: string
         companyName:
+          description: "Company name to compare with the registry, at most 256 characters."
           nullable: true
           type: string
         address:
           $ref: "#/components/schemas/TaxValidationTaxAddress"
         requesterVatId:
+          description: Your own VAT ID. A German one makes the BZSt confirm a non-German
+            EU VAT ID (qualified confirmation); VIES receives it for its qualified
+            check.
           nullable: true
           type: string
         customerMetadata:
@@ -3865,14 +3988,19 @@ components:
         latestValidationResultId: 046b6c7f-0b8a-43b9-b35d-6489e6daee91
       properties:
         scheduleId:
+          description: Id of the schedule.
           format: uuid
           type: string
         taxIdentifierId:
+          description: Id of the stored tax identifier the schedule re-validates.
           format: uuid
           type: string
         countryCode:
+          description: "Country of the tax identifier, ISO 3166 alpha-2."
           type: string
         normalizedValue:
+          description: "The tax identifier after normalization, with country prefix\
+            \ where the scheme has one."
           type: string
         frequency:
           $ref: "#/components/schemas/TaxValidationValidationFrequencyEnum"
@@ -3881,15 +4009,21 @@ components:
         preferredProvider:
           $ref: "#/components/schemas/TaxValidationProviderEnum"
         manualReviewOnAutomaticFailure:
+          description: Whether validations of the schedule go to manual review when
+            they cannot be completed automatically.
           type: boolean
         isEnabled:
+          description: Whether the schedule runs.
           type: boolean
         nextRunAt:
+          description: When the schedule runs next.
           type: string
         lastRunAt:
+          description: When the schedule ran last.
           nullable: true
           type: string
         latestValidationResultId:
+          description: Id of the result of the last run.
           format: uuid
           nullable: true
           type: string
@@ -3927,22 +4061,29 @@ components:
         scheme:
           $ref: "#/components/schemas/TaxValidationTaxIdentifierSchemeEnum"
         countryCode:
+          description: "Country as sent, ISO 3166 alpha-2."
           type: string
         rawValue:
+          description: The tax identifier as sent.
           type: string
         normalizedValue:
+          description: "The tax identifier after normalization, with country prefix\
+            \ where the scheme has one."
           type: string
         companyName:
+          description: Company name as sent.
           nullable: true
           type: string
         address:
           $ref: "#/components/schemas/TaxValidationTaxAddress"
         requesterVatId:
+          description: Requester VAT ID as sent.
           nullable: true
           type: string
         customerMetadata:
           additionalProperties:
             type: string
+          description: The customerMetadata of the request.
           type: object
       required:
       - countryCode
@@ -4000,14 +4141,18 @@ components:
         correlationId: correlationId
       properties:
         validationResultId:
+          description: Id of the result.
           format: uuid
           type: string
         taxIdentifierId:
+          description: Id of the stored tax identifier.
           format: uuid
           type: string
         createdAt:
+          description: When the result was stored.
           type: string
         checkedAt:
+          description: "When the registry answered, or the reviewer decided."
           type: string
         input:
           $ref: "#/components/schemas/TaxValidationValidationInput"
@@ -4024,12 +4169,15 @@ components:
         responseData:
           $ref: "#/components/schemas/TaxValidationValidationResponseData"
         comment:
+          description: Comment of the reviewer of a manual review.
           nullable: true
           type: string
         idempotencyKey:
+          description: The idempotencyKey of the request.
           nullable: true
           type: string
         correlationId:
+          description: The correlationId of the request.
           nullable: true
           type: string
       required:
