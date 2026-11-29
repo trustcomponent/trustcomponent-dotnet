@@ -13,12 +13,16 @@ namespace TrustComponent
     /// <summary>
     /// The single HTTP path of the SDK: retries what the API reserves for retries (429 with Retry-After, 502/503/504,
     /// no response at all), warns once per deprecated operation and turns every other non-2xx answer into a typed
-    /// <see cref="TrustComponentException"/> before the generated code sees it.
+    /// <see cref="TrustComponentException"/> before the generated code sees it. Every write carries an Idempotency-Key
+    /// (the caller's or a new one) that stays the same across the retries, so a retry never acts twice.
     /// </summary>
     internal sealed class SdkHttpHandler : DelegatingHandler
     {
         private static readonly HashSet<int> RetryableStatus = new HashSet<int> { 502, 503, 504 };
         private const int MaxRetryAfterSeconds = 60;
+        private const string IdempotencyKey = "Idempotency-Key";
+        internal static readonly AsyncLocal<string> ScopedIdempotencyKey = new AsyncLocal<string>();
+        private static readonly HashSet<string> WriteMethods = new HashSet<string> { "POST", "PUT", "PATCH", "DELETE" };
         private static readonly ConcurrentDictionary<string, bool> WarnedOperations = new ConcurrentDictionary<string, bool>();
         private static readonly Regex Uuid = new Regex("[0-9a-f]{8}-[0-9a-f-]{27}", RegexOptions.IgnoreCase);
         private static readonly Random Jitter = new Random();
@@ -50,6 +54,8 @@ namespace TrustComponent
             request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
             request.Headers.Remove("TrustComponent-Sdk");
             request.Headers.TryAddWithoutValidation("TrustComponent-Sdk", _sdkHeader);
+            if (WriteMethods.Contains(request.Method.Method.ToUpperInvariant()) && !request.Headers.Contains(IdempotencyKey))
+                request.Headers.TryAddWithoutValidation(IdempotencyKey, ScopedIdempotencyKey.Value ?? Guid.NewGuid().ToString());
             var body = request.Content == null ? null : await request.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
             var contentHeaders = request.Content?.Headers.ToList();
 

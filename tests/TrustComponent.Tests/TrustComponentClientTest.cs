@@ -15,8 +15,8 @@ namespace TrustComponent.Tests
     {
         private const string Id = "cc2e2d5e-d1ef-4a7f-a7bd-dec5b37df47a";
         private const string T = "2020-01-01T13:30:05.941Z";
-        private static readonly string Result = "{\"captchaId\":\"" + Id + "\",\"verificationId\":\"" + Id + "\",\"verificationPassed\":true,\"score\":0.3,\"decisionType\":\"STANDARD\",\"decisionAction\":\"ALLOW\","
-            + "\"gatewayFailoverActive\":false,\"riskScoringEnabled\":true,\"minimalDataModeEnabled\":false,\"origin\":\"https://example.com\",\"ipAddress\":\"1.2.3.4\",\"countryCode\":\"DE\","
+        private static readonly string Result = "{\"captchaId\":\"" + Id + "\",\"verificationId\":\"" + Id + "\",\"isVerificationPassed\":true,\"score\":0.3,\"decisionType\":\"STANDARD\",\"decisionAction\":\"ALLOW\","
+            + "\"isGatewayFailoverActive\":false,\"isRiskScoringEnabled\":true,\"isMinimalDataModeEnabled\":false,\"origin\":\"https://example.com\",\"ipAddress\":\"1.2.3.4\",\"countryCode\":\"DE\","
             + "\"deviceFamily\":\"Desktop\",\"operatingSystem\":\"Linux\",\"browser\":\"Firefox\",\"verificationStartedAt\":\"" + T + "\",\"verificationFinishedAt\":\"" + T + "\","
             + "\"resultExpiresAt\":\"" + T + "\",\"resultFirstFetchedAt\":\"" + T + "\",\"resultLastFetchedAt\":\"" + T + "\"}";
 
@@ -51,12 +51,42 @@ namespace TrustComponent.Tests
             TrustComponentClient.Builder("ak_test").Host("http://localhost").Integration("test-suite/1.0").Logger(_warnings.Add).HttpMessageHandler(stub).Build();
 
         [Fact]
+        public void AnIntegrationThatIsNotNameSlashVersionFailsWhenTheClientIsBuilt()
+        {
+            var e = Assert.Throws<ArgumentException>(() => TrustComponentClient.Builder("ak_test").Integration("My Plugin").Build());
+            Assert.StartsWith("integration must look like name/version", e.Message);
+            TrustComponentClient.Builder("ak_test").Integration("trustcomponent-wordpress-plugin/1.2.3").Build().Dispose();
+        }
+
+        [Fact]
+        public async Task EveryWriteCarriesOneIdempotencyKeyTheSameOnEveryRetryAndAKeyOfTheCallerWins()
+        {
+            var created = Answer(201, "{\"validationRequestId\":\"" + Id + "\",\"taxIdentifierId\":\"" + Id + "\",\"status\":\"PENDING\","
+                + "\"input\":{\"countryCode\":\"DE\",\"rawValue\":\"DE123456789\",\"scheme\":\"EU_VAT\",\"normalizedValue\":\"DE123456789\",\"customerMetadata\":{}}}");
+            var stub = new StubHandler(Answer(503), Answer(502), created, created, created, Ok());
+            var client = Client(stub);
+            var parameters = new Model.TaxValidationValidationCreateParams(countryCode: "DE", rawValue: "DE123456789");
+
+            await client.TaxValidation.Validations.CreateValidationAsync(Guid.Parse(Id), parameters);
+            await client.TaxValidation.Validations.CreateValidationAsync(Guid.Parse(Id), parameters);
+            using (TrustComponentClient.WithIdempotencyKey("order-4711")) await client.TaxValidation.Validations.CreateValidationAsync(Guid.Parse(Id), parameters);
+            await client.Captcha.Verifications.GetResultAsync(Guid.Parse(Id));
+
+            var keys = stub.Requests.Select(r => r.Headers.TryGetValues("Idempotency-Key", out var v) ? v.Single() : null).ToList();
+            Assert.Matches("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", keys[0]);
+            Assert.Equal(new[] { keys[0], keys[0], keys[0] }, keys.Take(3));
+            Assert.NotEqual(keys[0], keys[3]);
+            Assert.Equal("order-4711", keys[4]);
+            Assert.Null(keys[5]);
+        }
+
+        [Fact]
         public async Task SendsKeyUserAgentAndMetadataAndDecodesTheWidgetToken()
         {
             var stub = new StubHandler(Ok());
             var result = await Client(stub).Captcha.GetVerificationResultAsync(Token(true));
 
-            Assert.True(result.VerificationPassed);
+            Assert.True(result.IsVerificationPassed);
             var request = stub.Requests[0];
             Assert.Equal($"/captcha/v3/verifications/{Id}/results", request.RequestUri.AbsolutePath);
             Assert.Equal("?clientFailover=true", request.RequestUri.Query);

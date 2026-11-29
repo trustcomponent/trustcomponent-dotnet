@@ -21,13 +21,13 @@ namespace TrustComponent
         {
             var code = problem != null && problem.TryGetValue("code", out var c) ? c as string : null;
             var detail = problem != null && problem.TryGetValue("detail", out var d) ? d as string : null;
-            var message = $"TrustComponent API answered {status}" + (code != null ? $" ({code})" : "") + (detail != null ? $": {detail}" : "");
+            var message = status == 407 ? "The proxy answered 407 Proxy Authentication Required: check the proxy credentials" : $"TrustComponent API answered {status}" + (code != null ? $" ({code})" : "") + (detail != null ? $": {detail}" : "");
             if (status == 410 && code == "operation_retired") return new OperationRetiredException(message + ". Update the TrustComponent SDK.", status, code, detail);
             switch (status)
             {
                 case 400: case 422: return new InvalidRequestException(message, status, code, detail);
                 case 401: return new AuthenticationException(message, status, code, detail);
-                case 402: return new PlanLimitException(message, status, code, detail);
+                case 402: return new PaymentRequiredException(message, status, code, detail);
                 case 403: return new PermissionException(message, status, code, detail);
                 case 404: return new NotFoundException(message, status, code, detail);
                 case 409: case 412: return new ConflictException(message, status, code, detail);
@@ -42,7 +42,7 @@ namespace TrustComponent
     public class InvalidRequestException : TrustComponentException { public InvalidRequestException(string m, int s, string c, string d) : base(m, s, c, d) { } }
     public class AuthenticationException : TrustComponentException { public AuthenticationException(string m, int s, string c, string d) : base(m, s, c, d) { } }
     public class PermissionException : TrustComponentException { public PermissionException(string m, int s, string c, string d) : base(m, s, c, d) { } }
-    public class PlanLimitException : TrustComponentException { public PlanLimitException(string m, int s, string c, string d) : base(m, s, c, d) { } }
+    public class PaymentRequiredException : TrustComponentException { public PaymentRequiredException(string m, int s, string c, string d) : base(m, s, c, d) { } }
     public class LockedException : TrustComponentException { public LockedException(string m, int s, string c, string d) : base(m, s, c, d) { } }
     public class NotFoundException : TrustComponentException { public NotFoundException(string m, int s, string c, string d) : base(m, s, c, d) { } }
     public class ConflictException : TrustComponentException { public ConflictException(string m, int s, string c, string d) : base(m, s, c, d) { } }

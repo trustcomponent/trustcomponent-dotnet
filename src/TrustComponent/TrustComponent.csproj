@@ -20,7 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../../generated/src/TrustComponent.Generated/**/*.cs" Link="Generated/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../api/src/TrustComponent/**/*.cs" Link="Api/%(RecursiveDir)%(Filename)%(Extension)" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 

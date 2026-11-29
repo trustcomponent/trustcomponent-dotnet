@@ -20,7 +20,7 @@ using TrustComponent;
 
 using var tc = new TrustComponentClient("ak_…");
 var result = await tc.Captcha.GetVerificationResultAsync(Request.Form["tc-verification-token"]);
-if (result.VerificationPassed) { /* … */ }
+if (result.IsVerificationPassed) { /* … */ }
 ```
 
 The class is `TrustComponentClient`, because `TrustComponent` is the namespace.
@@ -35,7 +35,7 @@ The client is `module → resource → operation`, with the same names in every 
 var projectId = (await tc.Platform.Projects.GetProjectsAsync()).Content[0].Id;
 await tc.Analytics.Websites.GetWebsitesAsync(projectId);
 await tc.TaxValidation.Validations.CreateValidationAsync(projectId, new TaxValidationValidationCreateParams(countryCode: "DE", rawValue: "DE811569869"));
-await tc.Monitoring.Heartbeats.PingHeartbeatAsync(serviceId, monitorId);
+await tc.Monitoring.Monitors.PingHeartbeatAsync(monitorId);
 await tc.Platform.Events.GetEventsOfProjectAsync(projectId);
 ```
 
@@ -53,12 +53,17 @@ Options: `Host`, `Timeout`, `Proxy`, `MaxRetries`, `DeprecationWarnings`, `Integ
 
 The SDK retries only what the API reserves for retries: `429` with `Retry-After`, `502`, `503`, `504` and a lost
 connection (2 retries by default). When the API marks an operation as deprecated, it logs one warning per operation.
+
+Every write (`POST`, `PUT`, `PATCH`, `DELETE`) carries an `Idempotency-Key`, a new one per call and the same one on each of
+its retries, so a retry after a lost answer never creates or deletes twice; a repeated answer carries
+`Idempotent-Replayed: true`. Pass your own key to make a call idempotent beyond one process, e.g. with your order number:
+`using (TrustComponentClient.WithIdempotencyKey("order-4711")) { await tc.TaxValidation.Validations.CreateValidationAsync(projectId, parameters); }`.
 Every request names the SDK in `User-Agent` and `TrustComponent-Sdk`, together with the integration you set.
 
 ## Errors
 
 Every error is a `TrustComponent.TrustComponentException` carrying the HTTP status and the stable `code` of the API:
-`InvalidRequestException`, `AuthenticationException`, `PermissionException`, `PlanLimitException`, `LockedException`, `NotFoundException`, `ConflictException`, `GoneException`, `RateLimitException`, `ServerException`, `ConnectionException`, `OperationRetiredException`, `VerificationTokenInvalidException`.
+`InvalidRequestException`, `AuthenticationException`, `PermissionException`, `PaymentRequiredException`, `LockedException`, `NotFoundException`, `ConflictException`, `GoneException`, `RateLimitException`, `ServerException`, `ConnectionException`, `OperationRetiredException`, `VerificationTokenInvalidException`.
 
 ```csharp
 try
@@ -75,7 +80,7 @@ catch (NotFoundException e)
 
 ## Support
 
-The GitHub repository of this SDK is a read-only mirror, generated from the TrustComponent API, so pull requests and
+The GitHub repository of this SDK is a read-only mirror of the released source, so pull requests and
 issues are not processed there. For questions and bug reports, write to mail@trustcomponent.com or contact support
 through https://www.trustcomponent.com.
 

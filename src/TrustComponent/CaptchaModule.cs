@@ -4,9 +4,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using TrustComponent.Generated.Client;
-using TrustComponent.Generated.Model;
-using TrustComponent.Generated.Modules;
+using TrustComponent.Client;
+using TrustComponent.Model;
 
 namespace TrustComponent
 {
