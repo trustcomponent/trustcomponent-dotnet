@@ -153,7 +153,7 @@ namespace TrustComponent.Tests
 
             Assert.Single(_warnings);
             Assert.Contains("15 Jul 2027", _warnings[0]);
-            await Assert.ThrowsAsync<OperationRetiredException>(() => tc.Platform.Events.GetEventsAsync());
+            await Assert.ThrowsAsync<OperationRetiredException>(() => tc.Platform.Projects.GetProjectsAsync());
         }
     
         [Fact]
