@@ -52,7 +52,7 @@ namespace TrustComponent
     /// <summary>The operation was switched off after its sunset. A newer SDK calls its successor.</summary>
     public class OperationRetiredException : TrustComponentException { public OperationRetiredException(string m, int s, string c, string d) : base(m, s, c, d) { } }
 
-    /// <summary>No response arrived: timeout, DNS, connection refused.</summary>
+    /// <summary>No usable response arrived: timeout, DNS, connection refused, TLS failure, or an answer that is not one of the API (e.g. the page of a proxy). The original exception is the <see cref="Exception.InnerException"/>.</summary>
     public class ConnectionException : TrustComponentException { public ConnectionException(string m, Exception inner) : base(m, 0, null, null, inner) { } }
 
     /// <summary>The string is not a token of the TrustCaptcha widget.</summary>

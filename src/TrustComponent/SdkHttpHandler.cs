@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
@@ -66,12 +67,16 @@ namespace TrustComponent
                 using (var attemptTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                 {
                     attemptTimeout.CancelAfter(_timeout);
+                    response = null;
                     try
                     {
                         response = await base.SendAsync(request, attemptTimeout.Token).ConfigureAwait(false);
+                        // read here, so a connection lost in the middle of the answer is retried like one lost before it
+                        if (response.IsSuccessStatusCode && response.Content != null) await response.Content.LoadIntoBufferAsync().ConfigureAwait(false);
                     }
-                    catch (Exception e) when ((e is HttpRequestException || e is OperationCanceledException) && !cancellationToken.IsCancellationRequested)
+                    catch (Exception e) when ((e is HttpRequestException || e is IOException || e is OperationCanceledException) && !cancellationToken.IsCancellationRequested)
                     {
+                        response?.Dispose();
                         if (attempt < _maxRetries)
                         {
                             await Task.Delay(Backoff(attempt), cancellationToken).ConfigureAwait(false);

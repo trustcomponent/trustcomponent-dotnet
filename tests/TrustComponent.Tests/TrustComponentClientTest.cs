@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -153,6 +154,65 @@ namespace TrustComponent.Tests
             Assert.Single(_warnings);
             Assert.Contains("15 Jul 2027", _warnings[0]);
             await Assert.ThrowsAsync<OperationRetiredException>(() => tc.Platform.Events.GetEventsAsync());
+        }
+    
+        [Fact]
+        public async Task ATlsFailureIsRetriedAndThenAConnectionExceptionWithTheOriginalAsInnerException()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var accepted = 0;
+            var server = Task.Run(async () =>
+            {
+                try
+                {
+                    while (true)
+                    {
+                        using (var socket = await listener.AcceptTcpClientAsync())
+                        {
+                            Interlocked.Increment(ref accepted);
+                            var stream = socket.GetStream();
+                            await stream.ReadAtLeastAsync(new byte[1], 1);
+                            var answer = Encoding.ASCII.GetBytes("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+                            await stream.WriteAsync(answer, 0, answer.Length);
+                        }
+                    }
+                }
+                catch (Exception) { }
+            });
+            try
+            {
+                var tc = TrustComponentClient.Builder("ak_test").Host("https://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port).MaxRetries(1).Build();
+                var e = await Assert.ThrowsAsync<ConnectionException>(() => tc.Captcha.Verifications.GetResultAsync(Guid.Parse(Id)));
+                Assert.NotNull(e.InnerException);
+                Assert.Equal(2, accepted);
+            }
+            finally
+            {
+                listener.Stop();
+            }
+        }
+
+        [Fact]
+        public async Task AnUnreachableHostIsAConnectionException()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+            var tc = TrustComponentClient.Builder("ak_test").Host("http://127.0.0.1:" + port).MaxRetries(0).Build();
+            var e = await Assert.ThrowsAsync<ConnectionException>(() => tc.Captcha.Verifications.GetResultAsync(Guid.Parse(Id)));
+            Assert.IsType<HttpRequestException>(e.InnerException);
+        }
+
+        [Fact]
+        public async Task AnAnswerThatCannotBeReadIsAConnectionExceptionAndNotRetried()
+        {
+            var stub = new StubHandler(Answer(200, "<html>proxy login</html>"), Ok());
+            var e = await Assert.ThrowsAsync<ConnectionException>(() => Client(stub).Captcha.Verifications.GetResultAsync(Guid.Parse(Id)));
+            Assert.NotNull(e.InnerException);
+            Assert.Equal(0, e.Status);
+            Assert.Single(stub.Requests);
         }
     }
 }

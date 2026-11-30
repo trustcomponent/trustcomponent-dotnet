@@ -108,7 +108,7 @@ namespace TrustComponent
         public TrustComponentClientBuilder MaxRetries(int maxRetries) { MaxRetriesValue = Math.Max(0, maxRetries); return this; }
         /// <summary>Logs a warning once per deprecated operation; off for quiet logs.</summary>
         public TrustComponentClientBuilder DeprecationWarnings(bool enabled) { DeprecationWarningsEnabled = enabled; return this; }
-        /// <summary>Name and version of the plugin or product built on the SDK, e.g. <c>umbraco-plugin/1.2.0</c>.</summary>
+        /// <summary>Name and version of the plugin or application built on the SDK, e.g. <c>umbraco-plugin/1.2.0</c>.</summary>
         public TrustComponentClientBuilder Integration(string integration) { IntegrationName = integration; return this; }
         public TrustComponentClientBuilder Logger(Action<string> logger) { LoggerValue = logger; return this; }
         /// <summary>Own HTTP handler, e.g. from IHttpClientFactory or for tests.</summary>
