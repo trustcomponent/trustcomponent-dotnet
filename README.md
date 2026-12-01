@@ -3,7 +3,7 @@
 The official SDK for the TrustComponent API: TrustCaptcha, TrustAnalytics, TrustMonitoring, Trust VAT Checker and the
 platform API, in one package. Developed and hosted in the EU.
 
-Requires .NET Standard 2.0 and .NET 8 or newer (.NET Framework 4.6.2+ through .NET Standard); works from C#, F# and VB.
+Targets .NET 8 and .NET Standard 2.0, so it runs on .NET 8 or newer and on every .NET Standard 2.0 runtime (.NET Framework 4.6.2+, .NET Core 2.0+); works from C#, F# and VB.
 
 ## Install
 
@@ -32,6 +32,8 @@ Create the API key (`ak_…`) in the dashboard under the project's API keys, or 
 The client is `module → resource → operation`, with the same names in every language:
 
 ```csharp
+using TrustComponent.Model;
+
 var projectId = (await tc.Platform.Projects.GetProjectsAsync()).Content[0].Id;
 await tc.Analytics.Websites.GetWebsitesAsync(projectId);
 await tc.TaxValidation.Validations.CreateValidationAsync(projectId, new TaxValidationValidationCreateParams(countryCode: "DE", rawValue: "DE811569869"));
@@ -39,7 +41,10 @@ await tc.Monitoring.Monitors.PingHeartbeatAsync(monitorId);
 await tc.Platform.Events.GetEventsOfProjectAsync(projectId);
 ```
 
-The full reference of every operation is at https://docs.trustcomponent.com.
+The full reference of every operation is at https://docs.trustcomponent.com/api/overview/. Guides per module:
+[TrustCaptcha](https://docs.trustcomponent.com/captcha/server/overview/), [TrustAnalytics](https://docs.trustcomponent.com/api/analytics/),
+[TrustMonitoring](https://docs.trustcomponent.com/api/monitoring/), [Trust VAT Checker](https://docs.trustcomponent.com/api/tax-validation/) (`taxValidation` in the client),
+[platform](https://docs.trustcomponent.com/api/platform/). Changes of every release: https://docs.trustcomponent.com/api/release-notes/.
 
 ## Configuration
 
@@ -49,14 +54,15 @@ using var tc = TrustComponentClient.Builder("ak_…")
     .Build();
 ```
 
-Options: `Host`, `Timeout`, `Proxy`, `MaxRetries`, `DeprecationWarnings`, `Integration`, `Logger`, `HttpMessageHandler`. Every operation also exists synchronously (`GetVerificationResult`)..
+Options: `Host`, `Timeout`, `Proxy`, `MaxRetries`, `DeprecationWarnings`, `Integration`, `Logger`, `HttpMessageHandler`. Every operation also exists synchronously (`GetVerificationResult`).
 
 The SDK retries only what the API reserves for retries: `429` with `Retry-After`, `502`, `503`, `504` and a lost
 connection (2 retries by default). When the API marks an operation as deprecated, it logs one warning per operation.
 
 Every write (`POST`, `PUT`, `PATCH`, `DELETE`) carries an `Idempotency-Key`, a new one per call and the same one on each of
-its retries, so a retry after a lost answer never creates or deletes twice; a repeated answer carries
-`Idempotent-Replayed: true`. Pass your own key to make a call idempotent beyond one process, e.g. with your order number:
+its retries. The VAT Checker answers a retried write with the stored first answer (`Idempotent-Replayed: true`), so a retry
+after a lost answer never creates or deletes twice; a server event batch is deduplicated by the id of each event, and a
+repeated heartbeat ping does no harm. Pass your own key to make a call idempotent beyond one process, e.g. with your order number:
 `using (TrustComponentClient.WithIdempotencyKey("order-4711")) { await tc.TaxValidation.Validations.CreateValidationAsync(projectId, parameters); }`.
 Every request names the SDK in `User-Agent` and `TrustComponent-Sdk`, together with the integration you set.
 
@@ -69,11 +75,16 @@ Every error is a `TrustComponent.TrustComponentException` carrying the HTTP stat
 ```csharp
 try
 {
-    await tc.Captcha.GetVerificationResultAsync(token);
+    var result = await tc.Captcha.GetVerificationResultAsync(token);
+    // evaluate the result
 }
-catch (NotFoundException e)
+catch (Exception e) when (e is ConnectionException or ServerException)
 {
-    // e.Status, e.Code
+    // TrustCaptcha unreachable: apply your failover decision
+}
+catch (TrustComponentException e)
+{
+    // not verified: reject (e.Status and e.Code tell why)
 }
 ```
 
