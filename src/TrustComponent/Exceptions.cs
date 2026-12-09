@@ -1,14 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
 
 namespace TrustComponent
 {
-    /// <summary>Every error the SDK raises. <see cref="Status"/> is the HTTP status (0 when no response arrived), <see cref="Code"/> the stable reason of the API.</summary>
+    /// <summary>
+    /// Every error the SDK raises. <see cref="Status"/> is the HTTP status (0 when no response arrived), <see cref="Code"/> the stable reason of the API,
+    /// <see cref="Extensions"/> the further members of the problem body, e.g. <c>scanId</c> on <c>409 scan_running</c>.
+    /// </summary>
     public class TrustComponentException : Exception
     {
+        private static readonly HashSet<string> StandardProblemMembers = new HashSet<string> { "type", "title", "status", "detail", "instance", "code" };
+        private static readonly IReadOnlyDictionary<string, object> NoExtensions = new ReadOnlyDictionary<string, object>(new Dictionary<string, object>());
+
         public int Status { get; }
         public string Code { get; }
         public string Detail { get; }
+
+        /// <summary>The further members of the problem body, never null; values as Json.NET decodes them (string, long, double, bool, JObject, JArray).</summary>
+        public IReadOnlyDictionary<string, object> Extensions { get; private set; } = NoExtensions;
 
         public TrustComponentException(string message, int status, string code, string detail, Exception inner = null) : base(message, inner)
         {
@@ -18,6 +29,14 @@ namespace TrustComponent
         }
 
         internal static TrustComponentException Of(int status, IDictionary<string, object> problem, int? retryAfterSeconds)
+        {
+            var exception = ByStatus(status, problem, retryAfterSeconds);
+            if (problem != null)
+                exception.Extensions = new ReadOnlyDictionary<string, object>(problem.Where(member => !StandardProblemMembers.Contains(member.Key)).ToDictionary(member => member.Key, member => member.Value));
+            return exception;
+        }
+
+        private static TrustComponentException ByStatus(int status, IDictionary<string, object> problem, int? retryAfterSeconds)
         {
             var code = problem != null && problem.TryGetValue("code", out var c) ? c as string : null;
             var detail = problem != null && problem.TryGetValue("detail", out var d) ? d as string : null;

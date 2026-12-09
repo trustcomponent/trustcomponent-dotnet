@@ -9,7 +9,7 @@
     <Version Condition="'$(TC_VERSION)' != ''">$(TC_VERSION.TrimStart('v'))</Version>
     <Authors>Trustcaptcha GmbH</Authors>
     <Company>Trustcaptcha GmbH</Company>
-    <Description>Official TrustComponent SDK for .NET (C#, F#, Visual Basic): TrustCaptcha, TrustAnalytics, TrustMonitoring, Trust VAT Checker and the platform API.</Description>
+    <Description>Official TrustComponent SDK for .NET (C#, F#, Visual Basic): TrustCaptcha, TrustConsent, TrustAnalytics, TrustMonitoring, Trust VAT Checker and the platform API.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://docs.trustcomponent.com</PackageProjectUrl>
     <RepositoryUrl>https://github.com/trustcomponent/trustcomponent-dotnet</RepositoryUrl>

@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using TrustComponent.Model;
 using Xunit;
 
 namespace TrustComponent.Tests
@@ -50,6 +51,16 @@ namespace TrustComponent.Tests
 
         private TrustComponentClient Client(StubHandler stub) =>
             TrustComponentClient.Builder("ak_test").Host("http://localhost").Integration("test-suite/1.0").Logger(_warnings.Add).HttpMessageHandler(stub).Build();
+
+        [Fact]
+        public async Task AnEnumValueThisSdkDoesNotKnowYetArrivesAsTheUnknownCase()
+        {
+            var project = "{\"id\":\"" + Id + "\",\"name\":\"My company\",\"modules\":[\"CAPTCHA\",\"SOMETHING_NEW\"],\"roles\":[\"MEMBER\",\"SOMETHING_NEW\"]}";
+            var page = await Client(new StubHandler(Answer(200, "{\"content\":[" + project + "],\"page\":0,\"pageSize\":25,\"totalElements\":1}"))).Platform.Projects.GetProjectsAsync();
+
+            Assert.Equal(new[] { PlatformProjectModuleEnum.CAPTCHA, PlatformProjectModuleEnum.UnknownDefaultOpenApi }, page.Content[0].Modules);
+            Assert.Equal(new[] { PlatformProjectRoleEnum.MEMBER, PlatformProjectRoleEnum.UnknownDefaultOpenApi }, page.Content[0].Roles);
+        }
 
         [Fact]
         public void AnIntegrationThatIsNotNameSlashVersionFailsWhenTheClientIsBuilt()
@@ -131,6 +142,16 @@ namespace TrustComponent.Tests
         }
 
         [Fact]
+        public async Task FurtherMembersOfTheProblemBodyAreKeptOnTheException()
+        {
+            var body = "{\"title\":\"Conflict\",\"status\":409,\"code\":\"scan_running\",\"detail\":\"A scan is running\",\"instance\":\"/consent/v1/x\",\"scanId\":\"" + Id + "\"}";
+            var e = await Assert.ThrowsAsync<ConflictException>(() => Client(new StubHandler(Answer(409, body))).TaxValidation.ValidationResults.GetValidationResultAsync(Guid.Parse(Id)));
+            Assert.Equal("scan_running", e.Code);
+            Assert.Equal("scanId", Assert.Single(e.Extensions).Key);
+            Assert.Equal(Id, e.Extensions["scanId"]);
+        }
+
+        [Fact]
         public async Task AProjectLockedByTrustComponentIsItsOwnException()
         {
             var e = await Assert.ThrowsAsync<LockedException>(() => Client(new StubHandler(Problem(423, "project_locked"))).TaxValidation.ValidationResults.GetValidationResultAsync(Guid.Parse(Id)));
@@ -196,11 +217,8 @@ namespace TrustComponent.Tests
         [Fact]
         public async Task AnUnreachableHostIsAConnectionException()
         {
-            var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-            listener.Stop();
-            var tc = TrustComponentClient.Builder("ak_test").Host("http://127.0.0.1:" + port).MaxRetries(0).Build();
+            // No test server is ever given port 1 and an unprivileged process cannot take it, so the connection is always refused.
+            var tc = TrustComponentClient.Builder("ak_test").Host("http://127.0.0.1:1").MaxRetries(0).Build();
             var e = await Assert.ThrowsAsync<ConnectionException>(() => tc.Captcha.Verifications.GetResultAsync(Guid.Parse(Id)));
             Assert.IsType<HttpRequestException>(e.InnerException);
         }

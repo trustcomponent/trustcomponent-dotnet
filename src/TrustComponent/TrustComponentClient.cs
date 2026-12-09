@@ -18,6 +18,7 @@ namespace TrustComponent
         private readonly HttpClient _http;
 
         public CaptchaModule Captcha { get; }
+        public ConsentModule Consent { get; }
         public AnalyticsModule Analytics { get; }
         public MonitoringModule Monitoring { get; }
         public TaxValidationModule TaxValidation { get; }
@@ -36,6 +37,7 @@ namespace TrustComponent
             _http = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
             var configuration = new Configuration { BasePath = s.HostValue.TrimEnd('/'), Timeout = TimeSpan.FromMilliseconds(int.MaxValue) };
             Captcha = new CaptchaModule(_http, configuration);
+            Consent = new ConsentModule(_http, configuration);
             Analytics = new AnalyticsModule(_http, configuration);
             Monitoring = new MonitoringModule(_http, configuration);
             TaxValidation = new TaxValidationModule(_http, configuration);
